@@ -38,54 +38,54 @@ void *child(void *arg) {
     free(arg);
 
     char buf[256];
-    ssize_t n = read(fd, buf, sizeof buf - 1);
-    if (n <= 0) { close(fd); return NULL; }
-    buf[n] = '\0';
+    ssize_t n;
 
-    char *endptr;
-    long work = strtol(buf, &endptr, 10);
-    if (endptr == buf || work < 1) {
-        close(fd);
-        return NULL;
-    }
+    // handle requests until the client disconnects
+    while ((n = read(fd, buf, sizeof buf - 1)) > 0) {
+        buf[n] = '\0';
 
-    long chunk = (work + NUM_WORKERS - 1) / NUM_WORKERS; // ceil div
+        char *endptr;
+        long work = strtol(buf, &endptr, 10);
+        if (endptr == buf || work < 1) break;
 
-    pthread_t threads[NUM_WORKERS];
-    WorkerArgs args[NUM_WORKERS];
+        long chunk = (work + NUM_WORKERS - 1) / NUM_WORKERS; // ceil div
 
-    for (int i = 0; i < NUM_WORKERS; i++) {
-        // start and end are inclusive
-        args[i].start = (i * chunk) + 1;
-        args[i].end = (i == NUM_WORKERS - 1) ? work : (i + 1) * chunk;
-        args[i].res_arr = malloc((args[i].end - args[i].start + 1) * sizeof(unsigned long long));
+        pthread_t threads[NUM_WORKERS];
+        WorkerArgs args[NUM_WORKERS];
 
-        if (!args[i].res_arr || pthread_create(&threads[i], NULL, worker, &args[i]) != 0) {
+        for (int i = 0; i < NUM_WORKERS; i++) {
+            // start and end are inclusive
+            args[i].start = (i * chunk) + 1;
+            args[i].end = (i == NUM_WORKERS - 1) ? work : (i + 1) * chunk;
+            args[i].res_arr = malloc((args[i].end - args[i].start + 1) * sizeof(unsigned long long));
+
+            if (!args[i].res_arr || pthread_create(&threads[i], NULL, worker, &args[i]) != 0) {
+                free(args[i].res_arr);
+                break;
+            }
+        }
+
+        char response[MAX_BUF];
+        int offset = 0;
+        unsigned long long total = 0;
+
+        for (int i = 0; i < NUM_WORKERS; i++) {
+            pthread_join(threads[i], NULL);
+            unsigned long long sum = 0;
+            offset += snprintf(response + offset, sizeof(response) - offset, "T%d [%ld-%ld]: ", i + 1, args[i].start, args[i].end);
+            for (long j = 0; j < args[i].end - args[i].start + 1; j++) {
+                offset += snprintf(response + offset, sizeof(response) - offset, "%llu ", args[i].res_arr[j]);
+                sum += args[i].res_arr[j];
+            }
+            offset += snprintf(response + offset, sizeof(response) - offset, "=> %llu\n", sum);
+            total += sum;
             free(args[i].res_arr);
-            break;
         }
+        offset += snprintf(response + offset, sizeof(response) - offset, "SUM: %llu\n\n", total);
+
+        // send response to client
+        if (send(fd, response, offset, 0) < 0) break;
     }
-
-    char response[MAX_BUF];
-    int offset = 0;
-    unsigned long long total = 0;
-
-    for (int i = 0; i < NUM_WORKERS; i++) {
-        pthread_join(threads[i], NULL);
-        unsigned long long sum = 0;
-        offset += snprintf(response + offset, sizeof(response) - offset, "T%d [%ld-%ld]: ", i + 1, args[i].start, args[i].end);
-        for (long j = 0; j < args[i].end - args[i].start + 1; j++) {
-            offset += snprintf(response + offset, sizeof(response) - offset, "%llu ", args[i].res_arr[j]);
-            sum += args[i].res_arr[j];
-        }
-        offset += snprintf(response + offset, sizeof(response) - offset, "=> %llu\n", sum);
-        total += sum;
-        free(args[i].res_arr);
-    }
-    offset += snprintf(response + offset, sizeof(response) - offset, "SUM: %llu\n\n", total);
-
-    // send response to client
-    if (send(fd, response, offset, 0) < 0) perror("send");
 
     close(fd);
     return NULL;
