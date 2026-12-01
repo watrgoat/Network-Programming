@@ -1,0 +1,101 @@
+lab 6 checkpoint (q2, q3, q10)
+
+q2
+using even parity. data = 1010110001110001 as 4x4, last col is row parity, last row is col parity
+
+1 0 1 0 | 0
+1 1 0 0 | 0
+0 1 1 1 | 1
+0 0 0 1 | 1
+-------
+0 0 0 0 | 0
+
+single bit error (can fix):
+row 2 col 3 flips 0->1
+1 0 1 0 | 0
+1 1 1 0 | 0   <- row 2 wrong now
+0 1 1 1 | 1
+0 0 0 1 | 1
+-------
+0 0 0 0
+    ^ col 3 wrong
+only row 2 and col 3 fail so the bad bit is where they cross. flip it back and its fixed
+
+double bit error (detect but cant fix):
+row1 col1 1->0 and row2 col2 1->0
+0 0 1 0 | 0   <- wrong
+1 0 0 0 | 0   <- wrong
+0 1 1 1 | 1
+0 0 0 1 | 1
+-------
+0 0 0 0
+^ ^ cols 1 and 2 wrong
+rows 1,2 and cols 1,2 fail. but errors at (1,2) and (2,1) would give the same exact thing so you cant tell which bits flipped. only know theres an error, have to resend
+
+q3
+crc: sender and receiver agree on generator G with r+1 bits. add r zeros to the end of D and divide by G using mod 2 (just xor, no carries). remainder is R. send D then R, and the whole thing divides evenly by G.
+
+G = 10011 so r = 4
+D = 1010101010, add 0000 -> 10101010100000
+
+10101010100000
+10011
+--------------
+00110010100000
+  10011
+--------------
+00010100100000
+   10011
+--------------
+00000111100000
+     10011
+--------------
+00000011010000
+      10011
+--------------
+00000001001000
+       10011
+--------------
+00000000000100
+
+R = 0100
+check: 10101010100100 / 10011 has remainder 0000 so its right
+
+q10
+A = 192.168.1.10, aa:bb:cc:11:22:33
+B = 192.168.1.20, dd:ee:ff:44:55:66
+A knows B's ip but not its mac
+
+request (A sends):
+eth dst = ff:ff:ff:ff:ff:ff (broadcast)
+eth src = aa:bb:cc:11:22:33
+ethertype = 0x0806 (arp)
+hw type = 1 (ethernet)
+proto type = 0x0800 (ipv4)
+hw size = 6
+proto size = 4
+opcode = 1 (request)
+sender mac = aa:bb:cc:11:22:33
+sender ip = 192.168.1.10
+target mac = 00:00:00:00:00:00 (dont know yet)
+target ip = 192.168.1.20
+"who has 192.168.1.20? tell 192.168.1.10"
+
+reply (B sends back):
+eth dst = aa:bb:cc:11:22:33
+eth src = dd:ee:ff:44:55:66
+ethertype = 0x0806
+hw type = 1
+proto type = 0x0800
+hw size = 6
+proto size = 4
+opcode = 2 (reply)
+sender mac = dd:ee:ff:44:55:66
+sender ip = 192.168.1.20
+target mac = aa:bb:cc:11:22:33
+target ip = 192.168.1.10
+"192.168.1.20 is at dd:ee:ff:44:55:66"
+
+A caches it and can send to B now. B also caches A from the request.
+
+why broadcast: A doesnt know B's mac, thats the whole point of asking, so it cant address the frame to B. broadcast goes to everyone on the lan and only the host with that ip answers. reply can be unicast since B got A's mac from the request.
